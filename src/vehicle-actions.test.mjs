@@ -13,3 +13,10 @@ test('updates target existing IDs and cannot call arbitrary actions',()=>{
  assert.throws(()=>validateProposal({...p,operation:'delete'},[{id:'known'}]));
  assert.throws(()=>validateProposal({...p,cost:10},[{id:'known'}]));
 });
+test('deletion requires a known target and cannot also modify fields',()=>{
+ const p={operation:'delete',vehicleID:'known'};
+ assert.equal(validateProposal(p,[{id:'known'}]),p);
+ assert.throws(()=>validateProposal(p,[]));
+ assert.throws(()=>validateProposal({...p,vehicleID:null},[{id:'known'}]));
+ assert.throws(()=>validateProposal({...p,currentMileage:100},[{id:'known'}]));
+});
