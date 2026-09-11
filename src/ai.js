@@ -1,4 +1,4 @@
-const { timingSafeEqual } = require('node:crypto');
+const sessions = require('./sessions');
 const textArray = { type: 'array', items: { type: 'string' } };
 const schema = {
   type: 'object', additionalProperties: false,
@@ -23,9 +23,9 @@ module.exports = function attachAI(app) {
   app.post(['/chat', '/analyze'], async (req, res) => {
     const { OPENAI_API_KEY, OPENAI_MODEL, GARAGEIQ_ACCESS_TOKEN } = process.env;
     if (!OPENAI_API_KEY || !OPENAI_MODEL || !GARAGEIQ_ACCESS_TOKEN || GARAGEIQ_ACCESS_TOKEN.length < 32) return reply(res, 503, { error: 'AI configuration incomplete.' });
-    const supplied = Buffer.from(req.headers.authorization ?? '');
-    const expected = Buffer.from(`Bearer ${GARAGEIQ_ACCESS_TOKEN}`);
-    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return reply(res, 401, { error: 'Unauthorized' });
+    const sessionID = sessions.verify((req.headers.authorization ?? '').replace(/^Bearer /, ''));
+    if (!sessionID) return reply(res, 401, { error: 'Session expired. Please retry.' });
+    if (!sessions.allow('chat:' + sessionID, 15)) return reply(res, 429, { error: 'You have reached the hourly chat limit. Please try later.' });
     if (Date.now() - windowStart > 3600000) { windowStart = Date.now(); requests = 0; }
     if (requests >= 30 || active >= 2) return reply(res, 429, { error: 'Request limit reached. Try later.' });
     requests++; active++;

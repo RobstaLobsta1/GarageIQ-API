@@ -13,6 +13,7 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
+require('./sessions').attach(app);
 require('./ai')(app);
 
 app.use((error, req, res, next) => {
