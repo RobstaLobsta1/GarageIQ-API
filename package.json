@@ -1,0 +1,16 @@
+{
+  "name": "garageiq-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal Express backend for the GarageIQ iOS application",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "express": "^5.2.1"
+  }
+}
