@@ -20,3 +20,10 @@ test('deletion requires a known target and cannot also modify fields',()=>{
  assert.throws(()=>validateProposal({...p,vehicleID:null},[{id:'known'}]));
  assert.throws(()=>validateProposal({...p,currentMileage:100},[{id:'known'}]));
 });
+test('schedule validates first deadlines and recurrence',()=>{
+ const p={operation:'schedule',vehicleID:'known',serviceTitle:'Oil change',dueDate:'2027-03-10',dueMileage:50000,repeatMonths:6,repeatMiles:5000};
+ assert.equal(validateProposal(p,[{id:'known'}]),p);
+ for(const patch of [{vehicleID:'missing'},{dueDate:'2027-02-30'},{dueDate:null},{repeatMonths:0},{repeatMiles:-1},{dueMileage:null},{serviceTitle:' '},{currentMileage:40000}]) assert.throws(()=>validateProposal({...p,...patch},[{id:'known'}]));
+ assert.equal(validateProposal({...p,dueDate:null,repeatMonths:null},[{id:'known'}]).dueMileage,50000);
+ assert.throws(()=>validateProposal({operation:'schedule',vehicleID:'known',serviceTitle:'Oil'},[{id:'known'}]));
+});

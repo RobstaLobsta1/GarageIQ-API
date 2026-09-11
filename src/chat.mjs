@@ -26,7 +26,8 @@ export async function chat(input, res, config) {
   const garage = Array.isArray(input.vehicleContext?.vehicles) ? input.vehicleContext.vehicles : [];
   const supportsChanges = input.supportsVehicleChanges === true;
   const tool = structuredClone(vehicleTool);
-  if (input.supportsVehicleDeletion !== true) tool.parameters.properties.operation.enum = ['add','update'];
+  if (input.supportsVehicleDeletion !== true) tool.parameters.properties.operation.enum = tool.parameters.properties.operation.enum.filter(x=>x!=='delete');
+  if (input.supportsScheduling !== true) tool.parameters.properties.operation.enum = tool.parameters.properties.operation.enum.filter(x=>x!=='schedule');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 75000);
   const disconnect = () => controller.abort();
@@ -54,6 +55,7 @@ export async function chat(input, res, config) {
           if (!supportsChanges || call.name !== 'propose_vehicle_change') throw Error('Unknown action');
           const proposal = validateProposal(JSON.parse(call.arguments), garage);
           if (proposal.operation === 'delete' && input.supportsVehicleDeletion !== true) throw Error('Deletion unsupported');
+          if (proposal.operation === 'schedule' && input.supportsScheduling !== true) throw Error('Scheduling unsupported');
           send({ proposal });
         }
         completed = true; send({ done: true }); break;
