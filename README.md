@@ -1,6 +1,6 @@
 # GarageIQ-API
 
-Minimal Node.js and Express backend for the GarageIQ SwiftUI application. This project is intended to be deployed to Render and will eventually serve as the backend between the iOS application and OpenAI. This initial version contains only the two status endpoints.
+Minimal Node.js and Express backend for the GarageIQ SwiftUI application. This project is intended to be deployed to Render and will eventually serve as the backend between the iOS application and OpenAI. This version includes status endpoints plus authenticated OpenAI chat and analysis.
 
 ## Install dependencies
 
@@ -67,3 +67,16 @@ The server reads Render's `PORT` environment variable and listens on `0.0.0.0`. 
 - `package.json`: Express dependency and start script.
 - `package-lock.json`: Locked dependency versions.
 - `.gitignore`: Excludes dependencies, local environment secrets, and macOS metadata.
+
+
+## AI configuration on Render
+
+Set OPENAI_API_KEY, OPENAI_MODEL (for example gpt-4.1-mini), and GARAGEIQ_ACCESS_TOKEN (random, at least 32 characters) in Render Environment. Never commit secrets. Status endpoints work without these; AI routes return 503 until configured.
+
+POST /chat accepts {vehicleContext: {...}, messages: [{role: "user", content: "..."}]} and streams newline-delimited JSON delta/done/error events. POST /analyze accepts {vehicle: {...}, routine: "...", records: [...], schedules: [...]} and returns structured maintenance guidance. Both require Authorization: Bearer <GARAGEIQ_ACCESS_TOKEN>.
+
+Requests have a 64 KB JSON limit, 30 requests/hour across this instance, and two concurrent requests. These development limits reset on restart. Chat history is supplied by the iOS app; no database or server-side conversation storage is used. The OpenAI key stays on Render, and Responses storage is disabled. A public multi-user release needs individual authentication and persistent per-user quotas.
+
+The assistant distinguishes estimated from confirmed mileage and maintenance documentation from mechanical health. It cannot diagnose or guarantee roadworthiness; no manufacturer-manual retrieval is implemented.
+
+Test stream parsing and failures with `node --test src/chat.test.mjs`. Provider calls in these tests are mocked and incur no API charges.
