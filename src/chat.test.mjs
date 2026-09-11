@@ -30,3 +30,22 @@ test('forwards delta then completion and rejects interrupted streams', async () 
   }
  } finally {globalThis.fetch=previous;}
 });
+
+test('vehicle proposals are emitted only on completed responses', async () => {
+ const previous=globalThis.fetch;
+ const proposal={operation:'add',vehicleID:null,year:2020,make:'Honda',model:'Civic',currentMileage:30000};
+ try {
+  for(const finished of [true,false]) {
+   globalThis.fetch=async (_,options) => {
+    const request=JSON.parse(options.body); assert.equal(request.tools[0].name,'propose_vehicle_change');
+    return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify(finished ? {type:'response.completed',response:{output:[{type:'function_call',name:'propose_vehicle_change',arguments:JSON.stringify(proposal)}]}} : {type:'response.failed'})+'\n\n');})()};
+   };
+   const res=new EventEmitter();res.destroyed=false;res.headersSent=false;let output='';
+   res.writeHead=()=>{res.headersSent=true};res.flushHeaders=()=>{};res.write=s=>{output+=s};res.end=()=>{};
+   await chat({supportsVehicleChanges:true,messages:[{role:'user',content:'Add my car'}],vehicleContext:{vehicles:[]}},res,{key:'test',model:'test',instructions:'test'});
+   const lines=output.trim().split('\n').map(JSON.parse);
+   assert.equal(lines.some(x=>x.proposal),finished);
+   assert(finished?lines.at(-1).done:lines.at(-1).error);
+  }
+ } finally { globalThis.fetch=previous; }
+});

@@ -84,3 +84,11 @@ Test stream parsing and failures with `node --test src/chat.test.mjs`. Provider 
 Session issuance is limited to 20/hour per socket address and 100/hour globally. Behind Render’s proxy, clients may share the socket-address limit. No forwarding headers are trusted. All counters are in memory and reset on restart; these are prototype limits, not persistent production quotas. Anonymous sessions do not attest app identity; public release needs stronger abuse controls such as App Attest and shared persistent quotas.
 
 Run all backend tests with `node --test src/*.test.*`.
+
+## Garage-wide chat and vehicle changes
+
+New clients send `supportsVehicleChanges: true` and `vehicleContext: {vehicles: [...]}`. Each vehicle includes its local UUID, nickname, specifications, odometer/estimate, service history and schedules. Empty garages are supported. The strict `propose_vehicle_change` function returns one validated proposal in a `proposal` NDJSON event only after the provider completes successfully. Old clients receive text only.
+
+The iOS app displays proposals for review and saves approved additions/edits through SwiftData, atomically with the proposal's saved status. Dismissed and saved proposals cannot be replayed. Edits reject a deleted or changed target. Confirmed odometer edits reset the driving estimate baseline. The backend never writes local vehicle data. VIN and plate are omitted from saved garage snapshots; anything users type in chat is sent to the provider. No vehicle deletion or service-record writes are exposed to the model.
+
+Manual QA: add the first vehicle through Chat, answer missing-field questions, save once, relaunch and verify it appears in Garage. With two vehicles, request an ambiguous update and expect a clarifying question. Review an odometer proposal, edit the target manually, then verify the old proposal cannot save. Dismiss a proposal and verify it stays dismissed after relaunch. Existing conversations remain available without vehicle filtering.
