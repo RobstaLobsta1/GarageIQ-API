@@ -27,3 +27,10 @@ test('schedule validates first deadlines and recurrence',()=>{
  assert.equal(validateProposal({...p,dueDate:null,repeatMonths:null},[{id:'known'}]).dueMileage,50000);
  assert.throws(()=>validateProposal({operation:'schedule',vehicleID:'known',serviceTitle:'Oil'},[{id:'known'}]));
 });
+test('care reminders require no service records or matching service category',()=>{
+ const garage=[{id:'new-car',services:[],schedules:[]}];
+ for(const serviceTitle of ['Put air in tires','Wash the car','Renew registration']) {
+  const proposal={operation:'schedule',vehicleID:'new-car',serviceTitle,dueDate:'2027-01-15'};
+  assert.equal(validateProposal(proposal,garage),proposal);
+ }
+});
