@@ -1,112 +1,141 @@
 # GarageIQ-API
 
-Minimal Node.js and Express backend for the GarageIQ SwiftUI application. This project is intended to be deployed to Render and will eventually serve as the backend between the iOS application and OpenAI. This version includes status endpoints plus authenticated OpenAI chat and analysis.
+Separate Node.js and Express backend for the CPSC 411 GarageIQ SwiftUI app. Intended for Render hosting, it provides health checks, anonymous sessions, OpenAI-powered streaming chat, structured vehicle analysis, and proposals that users review and save on their iOS device.
 
-## Install dependencies
+Vehicle data and conversations persist locally through SwiftData. The backend does not write to the app's database or store conversations in a server-side database.
 
-Install Node.js 22 or newer with npm, then run from the repository root:
+## Setup
+
+Use Node.js 22 or newer. From this repository root:
 
 ```sh
 npm install
 ```
 
-## Run locally
+Configure these environment variables for AI routes:
+
+| Variable | Purpose |
+| --- | --- |
+| `OPENAI_API_KEY` | Private OpenAI API credential; never put it in the app or Git |
+| `OPENAI_MODEL` | Model ID used by both chat and analysis; no default is hardcoded |
+| `GARAGEIQ_ACCESS_TOKEN` | Random session-signing secret of at least 32 characters; server-only |
+| `PORT` | Optional listening port; defaults to 3000 |
+
+Generate a signing secret with `openssl rand -hex 32`. For local development, place values in a private, Git-ignored `.env` file and start with:
+
+```sh
+node --env-file=.env src/server.js
+```
+
+If the variables are already available in the process environment:
 
 ```sh
 npm start
 ```
 
-The server binds to `0.0.0.0` and uses `process.env.PORT`, falling back to port `3000`. Open `http://localhost:3000` locally.
+The server listens on `0.0.0.0`. Status endpoints work without AI credentials; chat and analysis return 503 until all AI configuration is present. `OPENAI_MODEL` must identify a model available to your OpenAI project with Responses API streaming, function calling, and structured-output support. A model named in documentation is not proof of the deployed setting.
 
-To choose a different port on macOS or Linux:
+## Endpoints
 
-```sh
-PORT=4000 npm start
-```
+| Method | Path | Behavior |
+| --- | --- | --- |
+| GET | `/` | Returns `{"app":"GarageIQ API","status":"running"}` |
+| GET | `/health` | Returns `{"status":"ok"}` |
+| POST | `/session` | Issues an anonymous session token and expiry |
+| POST | `/chat` | Streams newline-delimited JSON chat events and optional proposals |
+| POST | `/analyze` | Returns structured vehicle-maintenance guidance for older analysis clients |
 
-## Test endpoints
-
-In another terminal while the server is running:
-
-```sh
-curl http://localhost:3000/
-```
-
-Expected response:
-
-```json
-{"app":"GarageIQ API","status":"running"}
-```
+Check local status with:
 
 ```sh
 curl http://localhost:3000/health
 ```
 
-Expected response:
+Chat and analysis require `Authorization: Bearer <session token>`. The iOS app obtains a token automatically and stores it in Keychain. Sessions expire after 30 days; rotating the signing secret invalidates issued tokens. Anonymous sessions do not establish individual user identity or attest that a request came from the app.
 
-```json
-{"status":"ok"}
-```
+## Render deployment
 
-Both endpoints return HTTP 200 with JSON. Use your chosen port if you set `PORT`.
-
-## Render
-
-Create a Render Web Service connected to the GarageIQ-API repository:
+Create a Render Web Service connected to this repository:
 
 - Runtime: Node
 - Build command: `npm install`
 - Start command: `npm start`
 - Health check path: `/health`
+- Environment: configure the three AI variables above; Render supplies `PORT`
 
-The server reads Render's `PORT` environment variable and listens on `0.0.0.0`. Once deployed, test `/health` on the service's HTTPS URL.
+The iOS app currently uses `https://garageiq-api.onrender.com`. If using another host, update both service endpoints and session issuance in the app. After pushing to the branch connected to Render, check the deployment status and the deployed `/health` endpoint. Automatic deployment depends on the service's Render settings; a successful Git push alone does not verify deployment.
 
-## Files
+## Chat contract and reviewed changes
 
-- `src/server.js`: Express setup, JSON body middleware, routes, and listener.
-- `package.json`: Express dependency and start script.
-- `package-lock.json`: Locked dependency versions.
-- `.gitignore`: Excludes dependencies, local environment secrets, and macOS metadata.
+`POST /chat` accepts `vehicleContext` and `messages`, plus capability flags. Messages must contain 1–40 user/assistant messages, end with a user message, and have at most 12,000 characters per message. Current clients send a garage snapshot containing `vehicles`, `localDate`, `timeZone`, and `asOf`. Each vehicle includes its local ID, identifying specifications, mileage/profile information, service history, and active schedules. Empty garages are supported.
 
+The stream emits `delta`, `proposal`, `done`, or `error` events. A validated proposal is emitted only after the provider completes successfully. At most one proposal is allowed per response.
 
-## AI configuration on Render
+| Operation | Required capability | Proposal purpose |
+| --- | --- | --- |
+| `add`, `update` | `supportsVehicleChanges` | Add a vehicle or update supplied fields |
+| `delete` | Also `supportsVehicleDeletion` | Remove a vehicle after destructive confirmation |
+| `schedule` | Also `supportsScheduling` | Create an independent vehicle-care reminder |
+| `record` | Also `supportsServiceRecords` | Add a reported past service record |
 
-Set OPENAI_API_KEY, OPENAI_MODEL (for example gpt-4.1-mini), and GARAGEIQ_ACCESS_TOKEN (random, at least 32 characters) in Render Environment. Never commit secrets. Status endpoints work without these; AI routes return 503 until configured.
+The strict `propose_vehicle_change` tool produces review proposals. It never saves local data. The iOS app validates accepted proposals and saves their changes and transcript status together. Saved/dismissed proposals cannot be applied again, and existing-vehicle actions reject a removed or changed target. Vehicle deletion cascades to records and reminders; conversations remain.
 
-POST /chat accepts {vehicleContext: {...}, messages: [{role: "user", content: "..."}]} and streams newline-delimited JSON delta/done/error events. POST /analyze accepts {vehicle: {...}, routine: "...", records: [...], schedules: [...]} and returns structured maintenance guidance. Both require Authorization: Bearer <anonymous session token>. The iOS app obtains a token automatically from POST /session and stores it in Keychain. Sessions expire after 30 days. GARAGEIQ_ACCESS_TOKEN now signs sessions on the server; never put it in the app. Rotating it invalidates all sessions.
+### Reminders
 
-Requests have a 64 KB JSON limit, 15 requests/hour per session, 30 requests/hour across this instance, and two concurrent requests. These development limits reset on restart. Chat history is supplied by the iOS app; no database or server-side conversation storage is used. The OpenAI key stays on Render, and Responses storage is disabled. A public multi-user release needs individual authentication and persistent per-user quotas.
+Schedules require an existing `vehicleID`, `serviceTitle`, and a first `dueDate` (local YYYY-MM-DD) or `dueMileage`. Optional `repeatMonths`, `repeatMiles`, and `notes` are supported; each recurring dimension needs its first deadline. Both deadlines mean whichever comes first. Reminders are independent tasks and need no past service record or matching service category. These are in-app schedules, not phone notifications.
 
-The assistant distinguishes estimated from confirmed mileage and maintenance documentation from mechanical health. It cannot diagnose or guarantee roadworthiness; no manufacturer-manual retrieval is implemented.
+### Past service records
 
-Test stream parsing and failures with `node --test src/chat.test.mjs`. Provider calls in these tests are mocked and incur no API charges.
+Records require an existing `vehicleID`, `serviceTitle`, `serviceDate` (local YYYY-MM-DD), and actual historical `serviceMileage`. Optional `serviceCost` is a nonnegative decimal string with up to twelve whole digits and two fractional digits: null means unknown and "0" means free. `shopName` and `notes` are optional. Vehicle edits and schedule fields cannot be mixed into a record.
 
-Session issuance is limited to 20/hour per socket address and 100/hour globally. Behind Render’s proxy, clients may share the socket-address limit. No forwarding headers are trusted. All counters are in memory and reset on restart; these are prototype limits, not persistent production quotas. Anonymous sessions do not attest app identity; public release needs stronger abuse controls such as App Attest and shared persistent quotas.
+The app offers **Save service** or **Dismiss**. Saving inserts a MaintenanceRecord without updating the current odometer or completing a reminder. Missing actual date or historical mileage should trigger a follow-up question. Editing/deleting existing service records remains available through the app's Maintenance tab, not Chat.
 
-Run all backend tests with `node --test src/*.test.*`.
+Deploy the updated API and rebuild the iOS app to enable new client actions. Prompt-only backend updates need an API deployment but no app rebuild.
 
-## Garage-wide chat and vehicle changes
+## Maintenance guidance and data handling
 
-New clients send `supportsVehicleChanges: true` and `vehicleContext: {vehicles: [...]}`. Each vehicle includes its local UUID, nickname, specifications, odometer/estimate, service history and schedules. Empty garages are supported. The strict `propose_vehicle_change` function returns one validated proposal in a `proposal` NDJSON event only after the provider completes successfully. Old clients receive text only.
+Users can request vehicle-specific or garage-wide analysis directly in Chat. The Analyze menu inserts an editable prompt; `/analyze` remains for older clients.
 
-The iOS app displays proposals for review and saves approved additions/edits through SwiftData, atomically with the proposal's saved status. Dismissed and saved proposals cannot be replayed. Edits reject a deleted or changed target. Confirmed odometer edits reset the driving estimate baseline. The backend never writes local vehicle data. VIN and plate are omitted from saved garage snapshots; anything users type in chat is sent to the provider. Clients that send supportsVehicleDeletion: true can receive deletion proposals. The app requires an explicit destructive confirmation and cascades deletion to maintenance records and schedules. Chat history is retained. Service-record writes are not exposed to the model.
+Instructions ask the assistant to answer routine questions directly, explain practical steps, and provide known typical intervals labeled as general guidance with assumptions. Manual referrals are reserved for uncertain vehicle-specific requirements; professional inspection advice is used for relevant symptoms or tasks. The assistant must not invent manufacturer specifications or claim manual retrieval. General advice needs user confirmation before becoming a saved schedule. Sparse history limits conclusions, but does not block general explanations or reminders.
 
-Manual QA: add the first vehicle through Chat, answer missing-field questions, save once, relaunch and verify it appears in Garage. With two vehicles, request an ambiguous update and expect a clarifying question. Review an odometer proposal, edit the target manually, then verify the old proposal cannot save. Dismiss a proposal and verify it stays dismissed after relaunch. Existing conversations remain available without vehicle filtering.
+The assistant distinguishes confirmed odometers from estimates and recorded maintenance from mechanical condition. It cannot guarantee roadworthiness. No manufacturer-reference retrieval is implemented.
 
-Vehicle analysis is now part of /chat: users can request a single-vehicle or whole-garage assessment and continue with follow-up questions. The iOS Analyze menu inserts an editable analysis or driving-review prompt into the composer. The separate analysis navigation has been removed; /analyze remains available for older clients. Analysis does not automatically change records and still has no manual retrieval tool.
+The app's garage snapshot excludes saved VIN, plate, costs, shops, and notes. Conversation text and prior proposal fields may still contain such information and are sent to the provider. The OpenAI key stays on the server. Responses use `store: false`; this is not a guarantee of zero provider retention.
 
-Chat clients with supportsScheduling: true can receive schedule proposals with vehicleID, serviceTitle, dueDate (local YYYY-MM-DD), dueMileage, repeatMonths, repeatMiles and notes. The app validates and saves a MaintenanceReminder and transcript status together. A first deadline is required for each recurring dimension. This does not enable phone notifications. Older clients do not receive scheduling actions.
+## Limits
 
-## Past service records from chat
+- JSON request bodies: 64,000 bytes.
+- Chat/analysis: 15 requests per hour per session, 30 per hour across the instance, and two concurrent requests.
+- Session issuance: 20 per hour per socket address and 100 per hour globally.
+- Provider timeouts: 75 seconds for chat; 60 seconds for structured analysis.
 
-Clients advertising `supportsServiceRecords: true` can receive reviewed `record` proposals. Required fields are the saved vehicle ID, `serviceTitle`, `serviceDate` (local YYYY-MM-DD), and actual historical `serviceMileage`. Optional `serviceCost` is a decimal string (null means unknown; "0" means free), with `shopName` and `notes`. Vehicle edits and reminder deadlines cannot be mixed into a service record. Older clients cannot receive this operation.
+Counters are in memory and reset on restart. Behind Render's proxy, clients may share the socket-address issuance limit; forwarding headers are not trusted. A public multi-user release needs stronger abuse controls, individual authentication, and persistent shared quotas.
 
-The iOS review card offers Save service or Dismiss. Saving inserts a MaintenanceRecord and updates the proposal status in the same SwiftData save, without updating the current odometer or completing a reminder. A saved proposal cannot be applied again.
+## Files and tests
 
-Manual QA: ask “Record an oil change for my Civic on March 12, 2025 at 45,000 miles, costing $89.95.” Review and save, then verify it in that vehicle’s Maintenance history after relaunch. Check missing date/mileage follow-up questions, unknown versus zero cost, ambiguous vehicles, dismissal, and one-time saving. Deploy the updated API and rebuild the iOS app together to enable this capability.
+| File | Purpose |
+| --- | --- |
+| `src/server.js` | Express setup, routes, body limits, and listener |
+| `src/sessions.js` | Session issuance, signature verification, and rate buckets |
+| `src/ai.js` | AI configuration, request limits, shared instructions, and analysis |
+| `src/chat.mjs` | Chat validation, provider streaming, and capability gating |
+| `src/vehicle-actions.mjs` | Proposal schema, validation, and garage instructions |
+| `src/*.test.*` | Automated session, stream, and proposal checks |
+| `package.json`, `package-lock.json` | Start script and dependency configuration |
 
-## Direct maintenance guidance
+Run all backend tests:
 
-The assistant now answers routine questions with practical explanations and, when known, typical maintenance intervals labeled as general guidance. It reserves manual referrals for uncertain vehicle-specific requirements and professional referrals for relevant symptoms or tasks. It must not invent manufacturer specifications or claim reference retrieval. Suggested intervals require user confirmation before becoming saved schedules.
+```sh
+node --test src/*.test.*
+```
 
-After deployment, evaluate real replies for: a routine oil-change question (direct guidance and assumptions), sparse history (helpful explanation without claiming work was missed), an exact fluid capacity question with insufficient engine details (no guessed specification), safety symptoms (appropriate inspection advice), and a general interval suggestion (no schedule created without confirmation). Mock backend tests verify mechanics, not model answer quality.
+All 12 tests passed during the latest update. Tests mock provider calls and incur no API charges; they do not establish model answer quality or successful Render deployment.
+
+Manual QA after deployment:
+
+- Add the first vehicle, resolve ambiguous vehicle targets, and reject stale proposals after manual edits.
+- Save or dismiss proposals, relaunch, and confirm each can be saved only once.
+- Create free-text care reminders without prior service history, checking first deadlines and recurrence.
+- Request a past service with date, historical mileage, and cost; verify it in the correct vehicle's history after relaunch. Test missing details and unknown versus zero cost.
+- Check direct routine guidance, uncertain fluid specifications, sparse history, and safety symptoms with live replies.
+- Exercise unavailable providers, expired sessions, interrupted streams, and limits.
