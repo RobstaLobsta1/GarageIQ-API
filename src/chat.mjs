@@ -29,6 +29,7 @@ export async function chat(input, res, config) {
   const tool = structuredClone(vehicleTool);
   if (input.supportsVehicleDeletion !== true) tool.parameters.properties.operation.enum = tool.parameters.properties.operation.enum.filter(x=>x!=='delete');
   if (input.supportsScheduling !== true) tool.parameters.properties.operation.enum = tool.parameters.properties.operation.enum.filter(x=>x!=='schedule');
+  if (input.supportsServiceRecords !== true) tool.parameters.properties.operation.enum = tool.parameters.properties.operation.enum.filter(x=>x!=='record');
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 75000);
   const disconnect = () => controller.abort();
@@ -57,6 +58,7 @@ export async function chat(input, res, config) {
           const proposal = validateProposal(JSON.parse(call.arguments), garage);
           if (proposal.operation === 'delete' && input.supportsVehicleDeletion !== true) throw Error('Deletion unsupported');
           if (proposal.operation === 'schedule' && input.supportsScheduling !== true) throw Error('Scheduling unsupported');
+          if (proposal.operation === 'record' && input.supportsServiceRecords !== true) throw Error('Service records unsupported');
           send({ proposal });
         }
         completed = true; send({ done: true }); break;

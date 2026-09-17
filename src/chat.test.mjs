@@ -49,3 +49,23 @@ test('vehicle proposals are emitted only on completed responses', async () => {
   }
  } finally { globalThis.fetch=previous; }
 });
+
+test('service record proposals are gated by client capability and completed streams', async () => {
+ const previous=globalThis.fetch;
+ const proposal={operation:'record',vehicleID:'known',serviceTitle:'Oil change',serviceDate:'2025-03-12',serviceMileage:45000,serviceCost:'89.95'};
+ try {
+  for(const supported of [true,false]) for(const finished of [true,false]) {
+   globalThis.fetch=async (_,options) => {
+    const request=JSON.parse(options.body);
+    assert.equal(request.tools[0].parameters.properties.operation.enum.includes('record'),supported);
+    return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify(finished ? {type:'response.completed',response:{output:[{type:'function_call',name:'propose_vehicle_change',arguments:JSON.stringify(proposal)}]}} : {type:'response.incomplete'})+'\n\n');})()};
+   };
+   const res=new EventEmitter();res.destroyed=false;res.headersSent=false;let output='';
+   res.writeHead=()=>{res.headersSent=true};res.flushHeaders=()=>{};res.write=s=>{output+=s};res.end=()=>{};
+   await chat({supportsVehicleChanges:true,supportsServiceRecords:supported,messages:[{role:'user',content:'Record my oil change'}],vehicleContext:{vehicles:[{id:'known'}]}},res,{key:'test',model:'test',instructions:'test'});
+   const lines=output.trim().split('\n').map(JSON.parse);
+   assert.equal(lines.some(x=>x.proposal),supported && finished);
+   assert(supported && finished ? lines.at(-1).done : lines.at(-1).error);
+  }
+ } finally {globalThis.fetch=previous;}
+});

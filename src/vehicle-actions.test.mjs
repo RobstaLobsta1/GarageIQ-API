@@ -34,3 +34,14 @@ test('care reminders require no service records or matching service category',()
   assert.equal(validateProposal(proposal,garage),proposal);
  }
 });
+
+test('historical records require actual date and mileage and preserve decimal costs',()=>{
+ const garage=[{id:'known',currentMileage:90000}];
+ const p={operation:'record',vehicleID:'known',serviceTitle:'Oil change',serviceDate:'2025-03-12',serviceMileage:45000,serviceCost:'89.95',shopName:'Local shop',notes:'Filter replaced'};
+ assert.equal(validateProposal(p,garage),p);
+ assert.equal(garage[0].currentMileage,90000);
+ for(const serviceCost of [null,'0','0.00','999999999999.99']) assert.equal(validateProposal({...p,serviceCost},garage).serviceCost,serviceCost);
+ for(const patch of [{vehicleID:'missing'},{serviceTitle:' '},{serviceDate:null},{serviceDate:'2025-02-30'},{serviceMileage:null},{serviceMileage:-1},{serviceMileage:1.5},{serviceCost:'12junk'},{serviceCost:'12.345'},{serviceCost:89.95},{currentMileage:45000},{dueDate:'2025-04-01'},{repeatMiles:5000}]) assert.throws(()=>validateProposal({...p,...patch},garage));
+ assert.throws(()=>validateProposal({...p,operation:'schedule'},garage));
+ assert.throws(()=>validateProposal({operation:'update',vehicleID:'known',serviceMileage:45000},garage));
+});

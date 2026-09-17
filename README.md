@@ -96,3 +96,17 @@ Manual QA: add the first vehicle through Chat, answer missing-field questions, s
 Vehicle analysis is now part of /chat: users can request a single-vehicle or whole-garage assessment and continue with follow-up questions. The iOS Analyze menu inserts an editable analysis or driving-review prompt into the composer. The separate analysis navigation has been removed; /analyze remains available for older clients. Analysis does not automatically change records and still has no manual retrieval tool.
 
 Chat clients with supportsScheduling: true can receive schedule proposals with vehicleID, serviceTitle, dueDate (local YYYY-MM-DD), dueMileage, repeatMonths, repeatMiles and notes. The app validates and saves a MaintenanceReminder and transcript status together. A first deadline is required for each recurring dimension. This does not enable phone notifications. Older clients do not receive scheduling actions.
+
+## Past service records from chat
+
+Clients advertising `supportsServiceRecords: true` can receive reviewed `record` proposals. Required fields are the saved vehicle ID, `serviceTitle`, `serviceDate` (local YYYY-MM-DD), and actual historical `serviceMileage`. Optional `serviceCost` is a decimal string (null means unknown; "0" means free), with `shopName` and `notes`. Vehicle edits and reminder deadlines cannot be mixed into a service record. Older clients cannot receive this operation.
+
+The iOS review card offers Save service or Dismiss. Saving inserts a MaintenanceRecord and updates the proposal status in the same SwiftData save, without updating the current odometer or completing a reminder. A saved proposal cannot be applied again.
+
+Manual QA: ask “Record an oil change for my Civic on March 12, 2025 at 45,000 miles, costing $89.95.” Review and save, then verify it in that vehicle’s Maintenance history after relaunch. Check missing date/mileage follow-up questions, unknown versus zero cost, ambiguous vehicles, dismissal, and one-time saving. Deploy the updated API and rebuild the iOS app together to enable this capability.
+
+## Direct maintenance guidance
+
+The assistant now answers routine questions with practical explanations and, when known, typical maintenance intervals labeled as general guidance. It reserves manual referrals for uncertain vehicle-specific requirements and professional referrals for relevant symptoms or tasks. It must not invent manufacturer specifications or claim reference retrieval. Suggested intervals require user confirmation before becoming saved schedules.
+
+After deployment, evaluate real replies for: a routine oil-change question (direct guidance and assumptions), sparse history (helpful explanation without claiming work was missed), an exact fluid capacity question with insufficient engine details (no guessed specification), safety symptoms (appropriate inspection advice), and a general interval suggestion (no schedule created without confirmation). Mock backend tests verify mechanics, not model answer quality.
