@@ -50,7 +50,8 @@ test('vehicle creation instructions keep driving setup conversational',()=>{
  assert.match(garageInstructions,/miles do you drive on a typical day/);
  assert.match(garageInstructions,/Convert a daily answer to an equivalent Weekly total/);
  assert.match(garageInstructions,/150-250/);
- assert.match(garageInstructions,/server selects the midpoint/);
+ assert.match(garageInstructions,/do not mechanically average it/);
+ assert.match(garageInstructions,/state the assumption behind the chosen starting value/);
  assert.match(garageInstructions,/Do not create a proposal until both are known/);
  assert.match(garageInstructions,/Do not add an arbitrary road-trip buffer/);
 });
@@ -66,11 +67,11 @@ test('derives a driving profile from acquisition and current mileage',()=>{
  assert.throws(()=>validateProposal({...p,acquiredDate:null},[],'2026-09-24'));
 });
 
-test('normalizes natural mileage ranges to a midpoint',()=>{
- const p={operation:'add',vehicleID:null,year:2024,make:'Dodge',model:'Challenger',currentMileage:15000,drivingPurpose:'Mixed use',drivingPeriod:'Weekly',estimatedMilesPerPeriod:null,estimatedMilesPerPeriodLow:150,estimatedMilesPerPeriodHigh:250};
+test('validates the model interpretation of a natural mileage range',()=>{
+ const p={operation:'add',vehicleID:null,year:2024,make:'Dodge',model:'Challenger',currentMileage:15000,drivingPurpose:'Mixed use',drivingPeriod:'Weekly',estimatedMilesPerPeriod:180,estimatedMilesPerPeriodLow:150,estimatedMilesPerPeriodHigh:250};
  const result=validateProposal(p,[],'2026-09-24');
- assert.equal(result.estimatedMilesPerPeriod,200);
+ assert.equal(result.estimatedMilesPerPeriod,180);
  assert.equal(result.estimatedMilesPerPeriodLow,150);
  assert.equal(result.estimatedMilesPerPeriodHigh,250);
- for(const patch of [{estimatedMilesPerPeriodHigh:null},{estimatedMilesPerPeriodLow:300},{estimatedMilesPerPeriodLow:'150'},{estimatedMilesPerPeriodHigh:10000001}]) assert.throws(()=>validateProposal({...p,...patch},[],'2026-09-24'));
+ for(const patch of [{estimatedMilesPerPeriod:null},{estimatedMilesPerPeriod:149},{estimatedMilesPerPeriod:251},{estimatedMilesPerPeriodHigh:null},{estimatedMilesPerPeriodLow:300},{estimatedMilesPerPeriodLow:'150'},{estimatedMilesPerPeriodHigh:10000001}]) assert.throws(()=>validateProposal({...p,...patch},[],'2026-09-24'));
 });
