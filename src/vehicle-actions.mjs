@@ -1,8 +1,23 @@
 const strings = ['nickname','make','model','trim','vin','licensePlate','drivingPurpose','drivingPeriod','serviceTitle','dueDate','notes','serviceDate','serviceCost','shopName','acquiredDate'];
 const numbers = ['year','currentMileage','estimatedMilesPerPeriod','dueMileage','repeatMonths','repeatMiles','serviceMileage','acquiredMileage','estimatedMilesPerPeriodLow','estimatedMilesPerPeriodHigh'];
-const properties = Object.fromEntries([...strings.map(k => [k,{type:['string','null']}]), ...numbers.map(k => [k,{type:['integer','null']}])]);
+export const properties = Object.fromEntries([...strings.map(k => [k,{type:['string','null']}]), ...numbers.map(k => [k,{type:['integer','null']}])]);
 properties.drivingPeriod = {type:['string','null'], enum:['Weekly','Monthly',null]};
-export const vehicleTool = {type:'function',name:'propose_vehicle_change',description:'Propose adding, updating or deleting one vehicle, or creating any vehicle-care reminder, for user review. Reminder titles are free text, not a service catalog; no previous service record is required. For schedule supply serviceTitle and a first dueDate or dueMileage; vehicle edit fields must be null. For record supply serviceTitle, serviceDate (local YYYY-MM-DD), serviceMileage (actual historical odometer), optional serviceCost as a decimal string, shopName and notes; vehicle and schedule fields must be null. Does not save anything. Null fields are unchanged; for creation require year, make, model, explicitly provided current odometer and either a driving profile or acquisition history (acquiredDate and acquiredMileage) from which the server can derive one. When the user gives a mileage range, put its endpoints in estimatedMilesPerPeriodLow and estimatedMilesPerPeriodHigh and choose a context-based estimatedMilesPerPeriod within that range. If context is insufficient to make a useful assumption, ask one brief follow-up instead of calling this tool. Never guess missing values.',strict:true,parameters:{type:'object',additionalProperties:false,properties:{operation:{type:'string',enum:['add','update','delete','schedule','record']},vehicleID:{type:['string','null']},...properties},required:['operation','vehicleID',...Object.keys(properties)]}};
+const tool = (name, description, fields) => ({type:'function',name,description,strict:true,parameters:{type:'object',additionalProperties:false,properties:Object.fromEntries(fields.map(k=>[k,properties[k] ?? {type:'string'}])),required:fields}});
+export const vehicleTools = [
+ tool('add_vehicle','Propose a new vehicle for review. Infer its driving profile from the described routine or acquisition history. Never invent identity or odometer values.', ['nickname','make','model','trim','vin','licensePlate','year','currentMileage','drivingPurpose','drivingPeriod','estimatedMilesPerPeriod','estimatedMilesPerPeriodLow','estimatedMilesPerPeriodHigh','acquiredDate','acquiredMileage']),
+ tool('update_vehicle','Propose changes to one saved vehicle. Null means unchanged.', ['vehicleID','nickname','make','model','trim','vin','licensePlate','year','currentMileage','drivingPurpose','drivingPeriod','estimatedMilesPerPeriod','estimatedMilesPerPeriodLow','estimatedMilesPerPeriodHigh','acquiredDate','acquiredMileage']),
+ tool('delete_vehicle','Propose deleting one saved vehicle and its related data.', ['vehicleID']),
+ tool('record_service','Propose a completed historical service record using the actual date and odometer.', ['vehicleID','serviceTitle','serviceDate','serviceMileage','serviceCost','shopName','notes']),
+ tool('schedule_maintenance','Propose a reminder with a first date or mileage deadline and optional matching repeat interval.', ['vehicleID','serviceTitle','dueDate','dueMileage','repeatMonths','repeatMiles','notes'])
+];
+export const vehicleTool = vehicleTools[0];
+const operationByTool = {add_vehicle:'add',update_vehicle:'update',delete_vehicle:'delete',record_service:'record',schedule_maintenance:'schedule'};
+export function proposalFromToolCall(name,args) {
+ const operation=operationByTool[name];
+ if(!operation) throw Error('Unknown action');
+ const proposal={operation,vehicleID:null,...Object.fromEntries(Object.keys(properties).map(k=>[k,null]))};
+ return Object.assign(proposal,args,{operation});
+}
 export function validateProposal(p, vehicles, localDate = new Date().toISOString().slice(0,10)) {
  if (!p || !['add','update','delete','schedule','record'].includes(p.operation) || Object.keys(p).some(k=>!['operation','vehicleID',...Object.keys(properties)].includes(k))) throw Error('Invalid proposal');
  if (['update','delete','schedule','record'].includes(p.operation) && !vehicles.some(v=>v.id===p.vehicleID)) throw Error('Unknown vehicle');

@@ -1,4 +1,5 @@
 const sessions = require('./sessions');
+const { randomUUID } = require('node:crypto');
 const textArray = { type: 'array', items: { type: 'string' } };
 const schema = {
   type: 'object', additionalProperties: false,
@@ -20,6 +21,8 @@ function reply(res, status, body) { res.status(status).set('Cache-Control', 'no-
 module.exports = function attachAI(app) {
   let windowStart = Date.now(), requests = 0, active = 0;
   app.post(['/chat', '/analyze'], async (req, res) => {
+    const requestID = randomUUID();
+    res.set('X-Request-ID', requestID);
     const { OPENAI_API_KEY, OPENAI_MODEL, GARAGEIQ_ACCESS_TOKEN } = process.env;
     if (!OPENAI_API_KEY || !OPENAI_MODEL || !GARAGEIQ_ACCESS_TOKEN || GARAGEIQ_ACCESS_TOKEN.length < 32) return reply(res, 503, { error: 'AI configuration incomplete.' });
     const sessionID = sessions.verify((req.headers.authorization ?? '').replace(/^Bearer /, ''));
@@ -33,7 +36,7 @@ module.exports = function attachAI(app) {
       const { chat } = await import('./chat.mjs');
     if (req.path === '/chat') {
       if (!input?.vehicleContext || typeof input.vehicleContext !== 'object') return reply(res, 400, { error: 'Vehicle context required' });
-      await chat(input, res, { key: OPENAI_API_KEY, model: OPENAI_MODEL, instructions });
+      await chat(input, res, { key: OPENAI_API_KEY, model: OPENAI_MODEL, instructions, requestID });
       return;
     }
     if (!input || typeof input !== 'object' || !input.vehicle || typeof input.routine !== 'string' || input.routine.length > 4000 || !Array.isArray(input.records) || input.records.length > 200) {
@@ -64,7 +67,10 @@ module.exports = function attachAI(app) {
     if (!(low === null && high === null) && !(Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high >= low && high <= 100000)) throw Error('Invalid mileage bounds');
     reply(res, 200, analysis);
 
-    } catch { if (!res.headersSent) reply(res, 502, { error: 'Analysis failed or timed out. Please try again.' }); else res.end(); }
+    } catch (error) {
+      console.error('[ai]', requestID, error instanceof Error ? error.message : 'Unknown error');
+      if (!res.headersSent) reply(res, 502, { error: 'Analysis failed or timed out. Please try again.', requestID }); else res.end();
+    }
     finally { active--; }
   });
 };
