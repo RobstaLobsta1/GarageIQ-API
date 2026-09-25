@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateProposal } from './vehicle-actions.mjs';
+import { garageInstructions, validateProposal } from './vehicle-actions.mjs';
 test('requires complete additions and validates mileage and year',()=>{
- const p={operation:'add',vehicleID:null,year:2020,make:'Honda',model:'Civic',currentMileage:1};
+ const p={operation:'add',vehicleID:null,year:2020,make:'Honda',model:'Civic',currentMileage:1,drivingPurpose:'School',drivingPeriod:'Weekly',estimatedMilesPerPeriod:100};
  assert.equal(validateProposal(p,[]),p);
- for(const patch of [{make:' '},{year:1899},{year:9999},{currentMileage:-1},{currentMileage:1.5},{year:null},{drivingPeriod:'daily'},{estimatedMilesPerPeriod:50}]) assert.throws(()=>validateProposal({...p,...patch},[]));
+ for(const patch of [{make:' '},{year:1899},{year:9999},{currentMileage:-1},{currentMileage:1.5},{year:null},{drivingPeriod:'daily'},{estimatedMilesPerPeriod:null},{drivingPeriod:null},{drivingPurpose:null},{drivingPurpose:' '}]) assert.throws(()=>validateProposal({...p,...patch},[]));
 });
 test('updates target existing IDs and cannot call arbitrary actions',()=>{
  const p={operation:'update',vehicleID:'known',currentMileage:45000};
@@ -44,4 +44,22 @@ test('historical records require actual date and mileage and preserve decimal co
  for(const patch of [{vehicleID:'missing'},{serviceTitle:' '},{serviceDate:null},{serviceDate:'2025-02-30'},{serviceMileage:null},{serviceMileage:-1},{serviceMileage:1.5},{serviceCost:'12junk'},{serviceCost:'12.345'},{serviceCost:89.95},{currentMileage:45000},{dueDate:'2025-04-01'},{repeatMiles:5000}]) assert.throws(()=>validateProposal({...p,...patch},garage));
  assert.throws(()=>validateProposal({...p,operation:'schedule'},garage));
  assert.throws(()=>validateProposal({operation:'update',vehicleID:'known',serviceMileage:45000},garage));
+});
+
+test('vehicle creation instructions keep driving setup conversational',()=>{
+ assert.match(garageInstructions,/miles do you drive on a typical day/);
+ assert.match(garageInstructions,/Convert a daily answer to an equivalent Weekly total/);
+ assert.match(garageInstructions,/Do not create a proposal until both are known/);
+ assert.match(garageInstructions,/Do not add an arbitrary road-trip buffer/);
+});
+
+test('derives a driving profile from acquisition and current mileage',()=>{
+ const p={operation:'add',vehicleID:null,year:2024,make:'Dodge',model:'Challenger',currentMileage:15000,acquiredDate:'2025-09-24',acquiredMileage:6500};
+ const result=validateProposal(p,[],'2026-09-24');
+ assert.equal(result.drivingPurpose,'Mixed use');
+ assert.equal(result.drivingPeriod,'Weekly');
+ assert.equal(result.estimatedMilesPerPeriod,163);
+ assert.throws(()=>validateProposal({...p,acquiredDate:'2027-01-01'},[],'2026-09-24'));
+ assert.throws(()=>validateProposal({...p,acquiredMileage:16000},[],'2026-09-24'));
+ assert.throws(()=>validateProposal({...p,acquiredDate:null},[],'2026-09-24'));
 });

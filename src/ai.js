@@ -45,7 +45,12 @@ module.exports = function attachAI(app) {
     const upstream = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST', signal: AbortSignal.timeout(60000),
       headers: { Authorization: `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: OPENAI_MODEL, store: false, instructions,
+      body: JSON.stringify({ model: OPENAI_MODEL, store: false,
+        instructions: instructions + (() => {
+          const dateTime = typeof input.localDateTime === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(input.localDateTime) ? input.localDateTime : new Date().toISOString();
+          const zone = typeof input.timeZone === 'string' && /^[A-Za-z0-9_+\/-]{1,64}$/.test(input.timeZone) ? input.timeZone : 'UTC';
+          return `\nThe user's current local date and time is ${dateTime} in ${zone}. Resolve relative dates yourself and never ask for today's date or current time.`;
+        })(),
         input: JSON.stringify(input), max_output_tokens: 2500,
         text: { format: { type: 'json_schema', name: 'vehicle_analysis', strict: true, schema } } })
     });

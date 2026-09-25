@@ -67,7 +67,7 @@ The iOS app currently uses `https://garageiq-api.onrender.com`. If using another
 
 ## Chat contract and reviewed changes
 
-`POST /chat` accepts `vehicleContext` and `messages`, plus capability flags. Messages must contain 1–40 user/assistant messages, end with a user message, and have at most 12,000 characters per message. Current clients send a garage snapshot containing `vehicles`, `localDate`, `timeZone`, and `asOf`. Each vehicle includes its local ID, identifying specifications, mileage/profile information, service history, and active schedules. Empty garages are supported.
+`POST /chat` accepts `vehicleContext` and `messages`, plus capability flags. Messages must contain 1–40 user/assistant messages, end with a user message, and have at most 12,000 characters per message. Current clients send a garage snapshot containing `vehicles`, `localDate`, `timeZone`, and `asOf`. Each vehicle includes its local ID, identifying specifications, mileage/profile information, service history, and active schedules. Empty garages are supported. Current snapshots also include recent odometer confirmations, observed and adaptive daily rates, and a comparison with expected driving. These are learned locally and supplied to the assistant on each request; the server does not retrain GPT or run continuous background learning.
 
 The stream emits `delta`, `proposal`, `done`, or `error` events. A validated proposal is emitted only after the provider completes successfully. At most one proposal is allowed per response.
 
@@ -77,6 +77,8 @@ The stream emits `delta`, `proposal`, `done`, or `error` events. A validated pro
 | `delete` | Also `supportsVehicleDeletion` | Remove a vehicle after destructive confirmation |
 | `schedule` | Also `supportsScheduling` | Create an independent vehicle-care reminder |
 | `record` | Also `supportsServiceRecords` | Add a reported past service record |
+
+New vehicles require year, make, model, current actual odometer, `drivingPurpose`, `drivingPeriod` (Weekly or Monthly), and `estimatedMilesPerPeriod`. The assistant asks for missing driving inputs instead of guessing. Existing vehicles missing profiles can still receive records and reminders.
 
 The strict `propose_vehicle_change` tool produces review proposals. It never saves local data. The iOS app validates accepted proposals and saves their changes and transcript status together. Saved/dismissed proposals cannot be applied again, and existing-vehicle actions reject a removed or changed target. Vehicle deletion cascades to records and reminders; conversations remain.
 
@@ -139,3 +141,7 @@ Manual QA after deployment:
 - Request a past service with date, historical mileage, and cost; verify it in the correct vehicle's history after relaunch. Test missing details and unknown versus zero cost.
 - Check direct routine guidance, uncertain fluid specifications, sparse history, and safety symptoms with live replies.
 - Exercise unavailable providers, expired sessions, interrupted streams, and limits.
+
+New-vehicle setup stays conversational: the assistant reuses facts already stated, infers driving use only from clear wording, and asks one short follow-up for typical daily miles when necessary. Daily mileage is converted to the stored weekly baseline. The backend does not invent a travel buffer; the app’s adaptive forecast incorporates later odometer and service readings.
+
+The chat route validates the client's local timestamp and time-zone identifier, promotes them into authoritative model instructions, and passes the local date into proposal validation. New-vehicle proposals may include `acquiredDate` and `acquiredMileage`. Given a current odometer, the server derives `estimatedMilesPerPeriod = round((current - acquired) / elapsedDays * 7)`, stores it as a Weekly baseline, and defaults purpose to Mixed use only when the conversation did not establish one. Future acquisition dates, partial acquisition pairs, and acquisition mileage above the current odometer are rejected.
