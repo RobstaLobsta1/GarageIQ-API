@@ -72,3 +72,17 @@ test('service record proposals are gated by client capability and completed stre
   }
  } finally {globalThis.fetch=previous;}
 });
+
+test('invalid tool proposals recover conversationally instead of interrupting',async()=>{
+ const previous=globalThis.fetch;
+ try {
+  globalThis.fetch=async()=>({ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'function_call',name:'propose_vehicle_change',arguments:JSON.stringify({operation:'add',vehicleID:null,year:2024,make:'Dodge',model:'Challenger',currentMileage:6500,drivingPurpose:null,drivingPeriod:null,estimatedMilesPerPeriod:null,estimatedMilesPerPeriodLow:null,estimatedMilesPerPeriodHigh:null,acquiredDate:null,acquiredMileage:null})}]}})+'\n\n');})()});
+  const res=new EventEmitter();res.destroyed=false;res.headersSent=false;let output='';
+  res.writeHead=()=>{res.headersSent=true};res.flushHeaders=()=>{};res.write=s=>{output+=s};res.end=()=>{};
+  await chat({supportsVehicleChanges:true,messages:[{role:'user',content:'commuting'}],vehicleContext:{vehicles:[],localDate:'2026-09-24',localDateTime:'2026-09-24T14:30:00-07:00',timeZone:'America/Los_Angeles'}},res,{key:'test',model:'test',instructions:'test'});
+  const lines=output.trim().split('\n').map(JSON.parse);
+  assert(lines.some(x=>x.delta?.includes('one word or number is enough')));
+  assert.equal(lines.at(-1).done,true);
+  assert.equal(lines.some(x=>x.error),false);
+ } finally { globalThis.fetch=previous; }
+});

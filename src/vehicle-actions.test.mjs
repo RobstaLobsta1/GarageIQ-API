@@ -52,6 +52,8 @@ test('vehicle creation instructions keep driving setup conversational',()=>{
  assert.match(garageInstructions,/150-250/);
  assert.match(garageInstructions,/do not mechanically average it/);
  assert.match(garageInstructions,/state the assumption behind the chosen starting value/);
+ assert.match(garageInstructions,/A short answer belongs to the most recent assistant question/);
+ assert.match(garageInstructions,/select the lower endpoint/);
  assert.match(garageInstructions,/Do not create a proposal until both are known/);
  assert.match(garageInstructions,/Do not add an arbitrary road-trip buffer/);
 });
