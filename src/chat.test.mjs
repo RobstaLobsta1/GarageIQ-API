@@ -44,7 +44,7 @@ test('vehicle proposals are emitted only on completed responses', async () => {
     assert.match(request.instructions,/America\/Los_Angeles/);
     if(fetchCount===2) {
      const toolOutput=request.input.at(-1); assert.equal(toolOutput.type,'function_call_output');
-     assert.equal(JSON.parse(toolOutput.output).status,'accepted_for_user_review');
+     assert.equal(JSON.parse(toolOutput.output).status,'accepted_for_user_review'); assert.equal(request.tool_choice,'none');
      return {ok:true,body:(async function*(){yield Buffer.from('data: {"type":"response.output_text.delta","delta":"I used your stated routine."}\n\ndata: {"type":"response.completed","response":{"output":[]}}\n\n');})()};
     }
     return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify(finished ? {type:'response.completed',response:{output:[{type:'function_call',call_id:'vehicle-call',name:'propose_vehicle_change',arguments:JSON.stringify(proposal)}]}} : {type:'response.failed'})+'\n\n');})()};
@@ -90,7 +90,7 @@ test('invalid tool proposals recover conversationally instead of interrupting',a
    fetchCount++;
    if(fetchCount===2) {
     const request=JSON.parse(options.body), toolOutput=request.input.at(-1);
-    assert.equal(toolOutput.type,'function_call_output'); assert.equal(JSON.parse(toolOutput.output).status,'rejected');
+    assert.equal(toolOutput.type,'function_call_output'); assert.equal(JSON.parse(toolOutput.output).status,'rejected'); assert.equal(request.tool_choice,'auto');
     return {ok:true,body:(async function*(){yield Buffer.from('data: {"type":"response.output_text.delta","delta":"About how many miles per week?"}\n\ndata: {"type":"response.completed","response":{"output":[]}}\n\n');})()};
    }
    return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'function_call',call_id:'bad-call',name:'propose_vehicle_change',arguments:JSON.stringify({operation:'add',vehicleID:null,year:2024,make:'Dodge',model:'Challenger',currentMileage:6500,drivingPurpose:null,drivingPeriod:null,estimatedMilesPerPeriod:null,estimatedMilesPerPeriodLow:null,estimatedMilesPerPeriodHigh:null,acquiredDate:null,acquiredMileage:null})}]}})+'\n\n');})()};
@@ -115,10 +115,10 @@ test('model can repair a rejected proposal inside the tool loop',async()=>{
    fetchCount++; const request=JSON.parse(options.body);
    if(fetchCount===1) return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'function_call',call_id:'first-call',name:'propose_vehicle_change',arguments:JSON.stringify(invalid)}]}})+'\n\n');})()};
    if(fetchCount===2) {
-    assert.equal(JSON.parse(request.input.at(-1).output).status,'rejected');
+    assert.equal(JSON.parse(request.input.at(-1).output).status,'rejected'); assert.equal(request.tool_choice,'auto');
     return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'function_call',call_id:'second-call',name:'propose_vehicle_change',arguments:JSON.stringify(repaired)}]}})+'\n\n');})()};
    }
-   assert.equal(JSON.parse(request.input.at(-1).output).status,'accepted_for_user_review');
+   assert.equal(JSON.parse(request.input.at(-1).output).status,'accepted_for_user_review'); assert.equal(request.tool_choice,'none');
    return {ok:true,body:(async function*(){yield Buffer.from('data: {"type":"response.output_text.delta","delta":"I used 180 miles per week based on your routine."}\n\ndata: {"type":"response.completed","response":{"output":[]}}\n\n');})()};
   };
   const res=new EventEmitter();res.destroyed=false;res.headersSent=false;let output='';

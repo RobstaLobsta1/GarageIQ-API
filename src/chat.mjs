@@ -57,7 +57,7 @@ export async function chat(input, res, config) {
         method: 'POST', signal: controller.signal,
         headers: { Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: config.model, store: false, stream: true, max_output_tokens: 3000,
-          ...(supportsChanges ? { tools: [tool], parallel_tool_calls: false } : {}),
+          ...(supportsChanges ? { tools: [tool], parallel_tool_calls: false, tool_choice: pendingProposal ? 'none' : 'auto' } : {}),
           instructions, input: modelInput })
       });
       if (!upstream.ok) throw Error('Provider unavailable');
