@@ -25,7 +25,7 @@ test('forwards delta then completion and rejects interrupted streams', async () 
    res.writeHead=()=>{res.headersSent=true};res.flushHeaders=()=>{};res.write=s=>{output+=s};res.end=()=>{};
    await chat({messages:[{role:'user',content:'Hi'}],vehicleContext:{}},res,{key:'test',model:'test',instructions:'test'});
    const lines=output.trim().split('\n').map(JSON.parse);
-   assert.equal(lines[0].delta,'Hello');
+   if (finished) assert.equal(lines[0].delta,'Hello');
    assert(finished?lines.at(-1).done:lines.at(-1).error);
   }
  } finally {globalThis.fetch=previous;}
@@ -36,12 +36,18 @@ test('vehicle proposals are emitted only on completed responses', async () => {
  const proposal={operation:'add',vehicleID:null,year:2020,make:'Honda',model:'Civic',currentMileage:30000,drivingPurpose:'School',drivingPeriod:'Weekly',estimatedMilesPerPeriod:100,acquiredDate:null,acquiredMileage:null};
  try {
   for(const finished of [true,false]) {
+   let fetchCount=0;
    globalThis.fetch=async (_,options) => {
+    fetchCount++;
     const request=JSON.parse(options.body); assert.equal(request.tools[0].name,'propose_vehicle_change');
     assert.match(request.instructions,/2026-09-24T14:30:00-07:00/);
     assert.match(request.instructions,/America\/Los_Angeles/);
-    assert.match(request.instructions,/never ask the user for today's date or current time/i);
-    return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify(finished ? {type:'response.completed',response:{output:[{type:'function_call',name:'propose_vehicle_change',arguments:JSON.stringify(proposal)}]}} : {type:'response.failed'})+'\n\n');})()};
+    if(fetchCount===2) {
+     const toolOutput=request.input.at(-1); assert.equal(toolOutput.type,'function_call_output');
+     assert.equal(JSON.parse(toolOutput.output).status,'accepted_for_user_review');
+     return {ok:true,body:(async function*(){yield Buffer.from('data: {"type":"response.output_text.delta","delta":"I used your stated routine."}\n\ndata: {"type":"response.completed","response":{"output":[]}}\n\n');})()};
+    }
+    return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify(finished ? {type:'response.completed',response:{output:[{type:'function_call',call_id:'vehicle-call',name:'propose_vehicle_change',arguments:JSON.stringify(proposal)}]}} : {type:'response.failed'})+'\n\n');})()};
    };
    const res=new EventEmitter();res.destroyed=false;res.headersSent=false;let output='';
    res.writeHead=()=>{res.headersSent=true};res.flushHeaders=()=>{};res.write=s=>{output+=s};res.end=()=>{};
@@ -58,17 +64,20 @@ test('service record proposals are gated by client capability and completed stre
  const proposal={operation:'record',vehicleID:'known',serviceTitle:'Oil change',serviceDate:'2025-03-12',serviceMileage:45000,serviceCost:'89.95'};
  try {
   for(const supported of [true,false]) for(const finished of [true,false]) {
+   let fetchCount=0;
    globalThis.fetch=async (_,options) => {
+    fetchCount++;
     const request=JSON.parse(options.body);
     assert.equal(request.tools[0].parameters.properties.operation.enum.includes('record'),supported);
-    return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify(finished ? {type:'response.completed',response:{output:[{type:'function_call',name:'propose_vehicle_change',arguments:JSON.stringify(proposal)}]}} : {type:'response.incomplete'})+'\n\n');})()};
+    if(fetchCount===2) return {ok:true,body:(async function*(){yield Buffer.from('data: {"type":"response.completed","response":{"output":[]}}\n\n');})()};
+    return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify(finished ? {type:'response.completed',response:{output:[{type:'function_call',call_id:'service-call',name:'propose_vehicle_change',arguments:JSON.stringify(proposal)}]}} : {type:'response.incomplete'})+'\n\n');})()};
    };
    const res=new EventEmitter();res.destroyed=false;res.headersSent=false;let output='';
    res.writeHead=()=>{res.headersSent=true};res.flushHeaders=()=>{};res.write=s=>{output+=s};res.end=()=>{};
    await chat({supportsVehicleChanges:true,supportsServiceRecords:supported,messages:[{role:'user',content:'Record my oil change'}],vehicleContext:{vehicles:[{id:'known'}]}},res,{key:'test',model:'test',instructions:'test'});
    const lines=output.trim().split('\n').map(JSON.parse);
    assert.equal(lines.some(x=>x.proposal),supported && finished);
-   assert(supported && finished ? lines.at(-1).done : lines.at(-1).error);
+   assert(finished ? lines.at(-1).done : lines.at(-1).error);
   }
  } finally {globalThis.fetch=previous;}
 });
@@ -76,13 +85,49 @@ test('service record proposals are gated by client capability and completed stre
 test('invalid tool proposals recover conversationally instead of interrupting',async()=>{
  const previous=globalThis.fetch;
  try {
-  globalThis.fetch=async()=>({ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'function_call',name:'propose_vehicle_change',arguments:JSON.stringify({operation:'add',vehicleID:null,year:2024,make:'Dodge',model:'Challenger',currentMileage:6500,drivingPurpose:null,drivingPeriod:null,estimatedMilesPerPeriod:null,estimatedMilesPerPeriodLow:null,estimatedMilesPerPeriodHigh:null,acquiredDate:null,acquiredMileage:null})}]}})+'\n\n');})()});
+  let fetchCount=0;
+  globalThis.fetch=async(_,options)=>{
+   fetchCount++;
+   if(fetchCount===2) {
+    const request=JSON.parse(options.body), toolOutput=request.input.at(-1);
+    assert.equal(toolOutput.type,'function_call_output'); assert.equal(JSON.parse(toolOutput.output).status,'rejected');
+    return {ok:true,body:(async function*(){yield Buffer.from('data: {"type":"response.output_text.delta","delta":"About how many miles per week?"}\n\ndata: {"type":"response.completed","response":{"output":[]}}\n\n');})()};
+   }
+   return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'function_call',call_id:'bad-call',name:'propose_vehicle_change',arguments:JSON.stringify({operation:'add',vehicleID:null,year:2024,make:'Dodge',model:'Challenger',currentMileage:6500,drivingPurpose:null,drivingPeriod:null,estimatedMilesPerPeriod:null,estimatedMilesPerPeriodLow:null,estimatedMilesPerPeriodHigh:null,acquiredDate:null,acquiredMileage:null})}]}})+'\n\n');})()};
+  };
   const res=new EventEmitter();res.destroyed=false;res.headersSent=false;let output='';
   res.writeHead=()=>{res.headersSent=true};res.flushHeaders=()=>{};res.write=s=>{output+=s};res.end=()=>{};
   await chat({supportsVehicleChanges:true,messages:[{role:'user',content:'commuting'}],vehicleContext:{vehicles:[],localDate:'2026-09-24',localDateTime:'2026-09-24T14:30:00-07:00',timeZone:'America/Los_Angeles'}},res,{key:'test',model:'test',instructions:'test'});
   const lines=output.trim().split('\n').map(JSON.parse);
-  assert(lines.some(x=>x.delta?.includes('one word or number is enough')));
+  assert(lines.some(x=>x.delta?.includes('About how many miles per week?')));
   assert.equal(lines.at(-1).done,true);
   assert.equal(lines.some(x=>x.error),false);
+ } finally { globalThis.fetch=previous; }
+});
+
+test('model can repair a rejected proposal inside the tool loop',async()=>{
+ const previous=globalThis.fetch;
+ const invalid={operation:'add',vehicleID:null,year:2024,make:'Dodge',model:'Challenger',currentMileage:6500,drivingPurpose:'Commuting',drivingPeriod:'Weekly',estimatedMilesPerPeriod:null,estimatedMilesPerPeriodLow:null,estimatedMilesPerPeriodHigh:null,acquiredDate:null,acquiredMileage:null};
+ const repaired={...invalid,estimatedMilesPerPeriod:180};
+ try {
+  let fetchCount=0;
+  globalThis.fetch=async(_,options)=>{
+   fetchCount++; const request=JSON.parse(options.body);
+   if(fetchCount===1) return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'function_call',call_id:'first-call',name:'propose_vehicle_change',arguments:JSON.stringify(invalid)}]}})+'\n\n');})()};
+   if(fetchCount===2) {
+    assert.equal(JSON.parse(request.input.at(-1).output).status,'rejected');
+    return {ok:true,body:(async function*(){yield Buffer.from('data: '+JSON.stringify({type:'response.completed',response:{output:[{type:'function_call',call_id:'second-call',name:'propose_vehicle_change',arguments:JSON.stringify(repaired)}]}})+'\n\n');})()};
+   }
+   assert.equal(JSON.parse(request.input.at(-1).output).status,'accepted_for_user_review');
+   return {ok:true,body:(async function*(){yield Buffer.from('data: {"type":"response.output_text.delta","delta":"I used 180 miles per week based on your routine."}\n\ndata: {"type":"response.completed","response":{"output":[]}}\n\n');})()};
+  };
+  const res=new EventEmitter();res.destroyed=false;res.headersSent=false;let output='';
+  res.writeHead=()=>{res.headersSent=true};res.flushHeaders=()=>{};res.write=s=>{output+=s};res.end=()=>{};
+  await chat({supportsVehicleChanges:true,messages:[{role:'user',content:'Use 180'}],vehicleContext:{vehicles:[]}},res,{key:'test',model:'test',instructions:'test'});
+  const lines=output.trim().split('\n').map(JSON.parse);
+  assert.equal(fetchCount,3);
+  assert.equal(lines.find(x=>x.proposal)?.proposal.estimatedMilesPerPeriod,180);
+  assert.match(lines.find(x=>x.delta)?.delta,/180 miles per week/);
+  assert.equal(lines.at(-1).done,true);
  } finally { globalThis.fetch=previous; }
 });

@@ -46,16 +46,11 @@ test('historical records require actual date and mileage and preserve decimal co
  assert.throws(()=>validateProposal({operation:'update',vehicleID:'known',serviceMileage:45000},garage));
 });
 
-test('vehicle creation instructions keep driving setup conversational',()=>{
- assert.match(garageInstructions,/miles do you drive on a typical day/);
- assert.match(garageInstructions,/Convert a daily answer to an equivalent Weekly total/);
- assert.match(garageInstructions,/150-250/);
- assert.match(garageInstructions,/do not mechanically average it/);
- assert.match(garageInstructions,/state the assumption behind the chosen starting value/);
- assert.match(garageInstructions,/A short answer belongs to the most recent assistant question/);
- assert.match(garageInstructions,/select the lower endpoint/);
- assert.match(garageInstructions,/Do not create a proposal until both are known/);
- assert.match(garageInstructions,/Do not add an arbitrary road-trip buffer/);
+test('vehicle instructions describe capabilities without phrase matching',()=>{
+ assert.match(garageInstructions,/Interpret the whole conversation rather than matching fixed phrases/);
+ assert.match(garageInstructions,/Short replies, ranges, relative dates, and corrections inherit context/);
+ assert.match(garageInstructions,/ask one concise question only when a material value cannot be responsibly inferred/);
+ assert.match(garageInstructions,/After a rejected tool result, revise the proposal or ask one focused clarification/);
 });
 
 test('derives a driving profile from acquisition and current mileage',()=>{

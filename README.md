@@ -131,7 +131,7 @@ Run all backend tests:
 node --test src/*.test.*
 ```
 
-All 12 tests passed during the latest update. Tests mock provider calls and incur no API charges; they do not establish model answer quality or successful Render deployment.
+All 17 tests passed during the latest update. Tests mock provider calls and incur no API charges; they do not establish model answer quality or successful Render deployment.
 
 Manual QA after deployment:
 
@@ -149,3 +149,7 @@ The chat route validates the client's local timestamp and time-zone identifier, 
 Natural mileage ranges are accepted during vehicle setup. The tool carries `estimatedMilesPerPeriodLow` and `estimatedMilesPerPeriodHigh`; the assistant interprets the range using driving purpose, frequency, commute patterns, and travel described in the conversation. It must choose a justified `estimatedMilesPerPeriod` inside the range and state its assumption, or ask one brief follow-up when context cannot support a choice. The server validates the model's selection but never substitutes a hardcoded midpoint. Later readings continue refining the selected baseline.
 
 Terse follow-up answers are supported. The assistant interprets one-word purposes, bare numbers using the previously requested unit and period, range-position answers such as low/high/middle, and yes/no against the immediately preceding question. It merges these with prior and pending proposal details. If the model nevertheless emits an invalid tool proposal, the stream returns a short recoverable chat prompt instead of the generic interrupted-response error.
+
+## Model-led action loop
+
+Chat uses a bounded Responses API function-calling loop. The model interprets natural language and decides whether to answer, clarify, or propose an action. Tool calls are checked only for persistence integrity and supported capabilities. The backend returns accepted or rejected results to the model as `function_call_output`; the model can correct its arguments or ask a natural follow-up in the same turn. Intermediate tool text is buffered, so the app receives only the final explanation and a valid review proposal. The loop is capped at three model responses, runs with `store: false`, and passes response output items explicitly between rounds.
