@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { garageInstructions, validateProposal } from './vehicle-actions.mjs';
+import { garageInstructions, validateProposal, vehicleTool } from './vehicle-actions.mjs';
 test('requires complete additions and validates mileage and year',()=>{
  const p={operation:'add',vehicleID:null,year:2020,make:'Honda',model:'Civic',currentMileage:1,drivingPurpose:'School',drivingPeriod:'Weekly',estimatedMilesPerPeriod:100};
  assert.equal(validateProposal(p,[]),p);
@@ -71,4 +71,8 @@ test('validates the model interpretation of a natural mileage range',()=>{
  assert.equal(result.estimatedMilesPerPeriodLow,150);
  assert.equal(result.estimatedMilesPerPeriodHigh,250);
  for(const patch of [{estimatedMilesPerPeriod:null},{estimatedMilesPerPeriod:149},{estimatedMilesPerPeriod:251},{estimatedMilesPerPeriodHigh:null},{estimatedMilesPerPeriodLow:300},{estimatedMilesPerPeriodLow:'150'},{estimatedMilesPerPeriodHigh:10000001}]) assert.throws(()=>validateProposal({...p,...patch},[],'2026-09-24'));
+});
+
+test('tool schema exposes only driving periods the app can store',()=>{
+ assert.deepEqual(vehicleTool.parameters.properties.drivingPeriod.enum,['Weekly','Monthly',null]);
 });
