@@ -1,4 +1,5 @@
 import { vehicleTools, proposalFromToolCall, validateProposal, garageInstructions } from './vehicle-actions.mjs';
+import diagnostics from './provider-diagnostics.js';
 export const analysisInstructions = `Help users understand and manage vehicle maintenance from the saved garage data and the current conversation. Distinguish confirmed readings, forecasts, schedules, and completed work. Give useful general guidance while clearly labeling uncertainty; never invent manufacturer-specific facts or completed service. Missing history limits confidence, but never blocks an ordinary reminder or a general explanation.`;
 export const conversationStyle = `Interpret natural language holistically, including fragments, bare numbers, ranges, and short answers in the context of the immediately preceding exchange. Reuse facts already provided. Do not require complete sentences or make users repeat themselves. Ask at most one concise question only when a material ambiguity prevents a useful answer or safe saved change. Keep ordinary replies brief and explain assumptions that materially affect a proposed change.`;
 export function validMessages(messages) {
@@ -22,7 +23,8 @@ export async function* events(body) {
 export async function chat(input, res, config) {
   if (!validMessages(input.messages)) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ error: 'Use 1–40 messages, at most 12,000 characters each, ending with a user message.' }));
+    res.end(JSON.stringify({ error: 'Use 1–40 messages, at most 12,000 characters each, ending with a user message.' }));
+    return 'failed';
   }
   const garage = Array.isArray(input.vehicleContext?.vehicles) ? input.vehicleContext.vehicles : [];
   const suppliedDate = input.vehicleContext?.localDate;
@@ -51,6 +53,7 @@ export async function chat(input, res, config) {
   const send = event => res.write(JSON.stringify(event) + '\n');
   let headersStarted = false;
   let pendingProposal = null;
+  let providerRateLimited = false;
   try {
     for (let round = 0; round < 3; round++) {
       const upstream = await fetch('https://api.openai.com/v1/responses', {
@@ -60,7 +63,11 @@ export async function chat(input, res, config) {
           ...(supportsChanges ? { tools, parallel_tool_calls: false, tool_choice: pendingProposal ? 'none' : 'auto' } : {}),
           instructions, input: modelInput })
       });
-      if (!upstream.ok) throw Error('Provider unavailable');
+      if (!upstream.ok) {
+        diagnostics.logProviderFailure(upstream, { route: '/chat', requestID: config.requestID });
+        providerRateLimited = upstream.status === 429;
+        throw Error('Provider unavailable');
+      }
       if (!headersStarted) {
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
         res.flushHeaders(); headersStarted = true;
@@ -79,7 +86,7 @@ export async function chat(input, res, config) {
         else send({ delta: 'What would you like to do next?' });
         if (pendingProposal) send({ proposal: pendingProposal });
         send({ done: true });
-        return;
+        return 'completed';
       }
       if (calls.length > 1) throw Error('Too many changes');
       const call = calls[0];
@@ -104,11 +111,12 @@ export async function chat(input, res, config) {
     }
     throw Error('Tool loop limit reached');
   } catch (error) {
-    console.error('[chat]', config.requestID ?? 'no-request-id', error instanceof Error ? error.message : 'Unknown error');
+    console.error('[chat]', config.requestID ?? 'no-request-id', 'Request failed');
     if (!res.destroyed) {
-      if (!headersStarted) res.writeHead(502, { 'Content-Type': 'application/x-ndjson' });
-      send({ error: 'Response interrupted or unavailable. Please retry.', requestID: config.requestID });
+      if (!headersStarted) res.writeHead(providerRateLimited ? 429 : 502, { 'Content-Type': 'application/x-ndjson' });
+      send({ error: providerRateLimited ? 'Assistant is busy. Please try again later.' : 'Response interrupted or unavailable. Please retry.', requestID: config.requestID });
     }
+    return providerRateLimited ? 'provider_rate_limited' : 'failed';
   } finally {
     clearTimeout(timeout); res.off('close', disconnect); res.end();
   }

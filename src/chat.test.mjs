@@ -131,3 +131,15 @@ test('model can repair a rejected proposal inside the tool loop',async()=>{
   assert.equal(lines.at(-1).done,true);
  } finally { globalThis.fetch=previous; }
 });
+
+test('chat maps a provider 429 to a safe rate-limit outcome', async () => {
+ const previous=globalThis.fetch;
+ try {
+  globalThis.fetch=async()=>({ok:false,status:429});
+  const res=new EventEmitter(); res.destroyed=false;res.headersSent=false; let output='',status;
+  res.writeHead=n=>{status=n;res.headersSent=true};res.flushHeaders=()=>{};res.write=s=>{output+=s};res.end=()=>{};
+  const outcome=await chat({messages:[{role:'user',content:'private question'}],vehicleContext:{}},res,{key:'secret',model:'test',instructions:'test'});
+  assert.equal(outcome,'provider_rate_limited'); assert.equal(status,429);
+  assert.match(JSON.parse(output).error,/try again later/i); assert(!output.includes('private question')); assert(!output.includes('secret'));
+ } finally { globalThis.fetch=previous; }
+});
