@@ -17,7 +17,7 @@ require('./sessions').attach(app);
 require('./ai')(app);
 
 app.use((error, req, res, next) => {
-  console.error('[http]', req.method, req.path, error.message);
+  console.error('[http] Invalid or oversized request body');
   res.status(error.type === 'entity.too.large' ? 413 : 400).json({ error: 'Invalid or oversized JSON request.' });
 });
 

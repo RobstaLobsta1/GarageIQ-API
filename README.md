@@ -27,6 +27,8 @@ Generate a signing secret with `openssl rand -hex 32`. For local development, pl
 node --env-file=.env src/server.js
 ```
 
+Optional operational monitoring can be enabled by setting `DISCORD_WEBHOOK_URL` on the backend to an HTTPS Discord webhook URL. Keep the URL secret and never place it in the iOS app or Git. If unset or invalid, monitoring is disabled. For authenticated requests accepted by the AI handler, it sends only a fixed event name (received, completed, failed, or provider rate limited), route, randomly generated request ID, and elapsed time. It never sends chat text, assistant replies, vehicle details, VINs, IP addresses, session tokens, or credentials. Delivery is best effort: the bounded queue drops events during a Discord rate limit, applies a capped cooldown and timeout, and never delays or changes an AI response. Treat it as operational visibility rather than an audit log.
+
 If the variables are already available in the process environment:
 
 ```sh

@@ -1,5 +1,8 @@
 const sessions = require('./sessions');
 const { randomUUID } = require('node:crypto');
+const { logProviderFailure } = require('./provider-diagnostics');
+const { createMonitor } = require('./monitor');
+const defaultMonitor = createMonitor({ webhookURL: process.env.DISCORD_WEBHOOK_URL });
 const textArray = { type: 'array', items: { type: 'string' } };
 const schema = {
   type: 'object', additionalProperties: false,
@@ -18,7 +21,7 @@ const analysisOnlyInstructions = `For this structured analysis endpoint, assess 
 For a driving estimate, use all available evidence, including dated odometer history and described routines. Historical mileage change over a meaningful interval is sufficient evidence by itself. When only a routine is provided, account for distance, frequency, purpose, work driving, and extras without inventing missing distances. Return a plausible weekly range and explicit assumptions. Bounds must be 0 through 100000 with low less than or equal to high; return null bounds only when the supplied evidence cannot support an estimate.`
 
 function reply(res, status, body) { res.status(status).set('Cache-Control', 'no-store').json(body); }
-module.exports = function attachAI(app) {
+module.exports = function attachAI(app, { monitor = defaultMonitor } = {}) {
   let windowStart = Date.now(), requests = 0, active = 0;
   app.post(['/chat', '/analyze'], async (req, res) => {
     const requestID = randomUUID();
@@ -31,12 +34,15 @@ module.exports = function attachAI(app) {
     if (Date.now() - windowStart > 3600000) { windowStart = Date.now(); requests = 0; }
     if (requests >= 30 || active >= 2) return reply(res, 429, { error: 'Request limit reached. Try later.' });
     requests++; active++;
+    const startedAt = Date.now();
+    let outcome = 'failed';
+    monitor.notify('received', req.path, requestID);
     try {
       const input = req.body;
       const { chat } = await import('./chat.mjs');
     if (req.path === '/chat') {
       if (!input?.vehicleContext || typeof input.vehicleContext !== 'object') return reply(res, 400, { error: 'Vehicle context required' });
-      await chat(input, res, { key: OPENAI_API_KEY, model: OPENAI_MODEL, instructions, requestID });
+      outcome = await chat(input, res, { key: OPENAI_API_KEY, model: OPENAI_MODEL, instructions, requestID });
       return;
     }
     if (!input || typeof input !== 'object' || !input.vehicle || typeof input.routine !== 'string' || input.routine.length > 4000 || !Array.isArray(input.records) || input.records.length > 200) {
@@ -54,7 +60,14 @@ module.exports = function attachAI(app) {
         input: JSON.stringify(input), max_output_tokens: 2500,
         text: { format: { type: 'json_schema', name: 'vehicle_analysis', strict: true, schema } } })
     });
-    if (!upstream.ok) return reply(res, 502, { error: 'AI provider unavailable. Check server configuration or try later.' });
+    if (!upstream.ok) {
+      logProviderFailure(upstream, { route: '/analyze', requestID });
+      if (upstream.status === 429) {
+        outcome = 'provider_rate_limited';
+        return reply(res, 429, { error: 'Assistant is busy. Please try again later.' });
+      }
+      return reply(res, 502, { error: 'AI provider unavailable. Check server configuration or try later.' });
+    }
     const response = await upstream.json();
     if (response.status !== 'completed') return reply(res, 502, { error: 'Analysis was incomplete. Try again.' });
     const parts = (response.output ?? []).flatMap(x => x.content ?? []);
@@ -66,11 +79,12 @@ module.exports = function attachAI(app) {
     const low = analysis.weeklyMilesLow, high = analysis.weeklyMilesHigh;
     if (!(low === null && high === null) && !(Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high >= low && high <= 100000)) throw Error('Invalid mileage bounds');
     reply(res, 200, analysis);
+    outcome = 'completed';
 
     } catch (error) {
-      console.error('[ai]', requestID, error instanceof Error ? error.message : 'Unknown error');
+      console.error('[ai]', requestID, 'Request failed');
       if (!res.headersSent) reply(res, 502, { error: 'Analysis failed or timed out. Please try again.', requestID }); else res.end();
     }
-    finally { active--; }
+    finally { active--; monitor.notify(outcome, req.path, requestID, Date.now() - startedAt); }
   });
 };
